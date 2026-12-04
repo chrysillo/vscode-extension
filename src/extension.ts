@@ -6,6 +6,7 @@ import { reinstallSelf } from './features/reinstallSelf';
 import { FeatureContext } from './features/types';
 import { currentRepo, getGitApi } from './git/api';
 import { stashSelected } from './git/stashSelected';
+import { openSearchPanel, registerSearchPanelRestore } from './search/searchPanel';
 
 const running = new Map<string, vscode.Disposable>();
 
@@ -43,6 +44,9 @@ export async function activate(extension: vscode.ExtensionContext) {
     vscode.commands.registerCommand('ohmg.git.stashSelected', (...args: unknown[]) => stashSelected(ctx.git, ...args)),
 
     vscode.commands.registerCommand('ohmg.git.blameTimeline', () => openBlameTimeline(ctx.git)),
+
+    registerSearchPanelRestore(extension),
+    vscode.commands.registerCommand('ohmg.search.withOptions', () => openSearchPanel(extension)),
 
     vscode.commands.registerCommand('ohmg.dev.reinstall', reinstallSelf),
 

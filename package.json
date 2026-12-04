@@ -8,7 +8,7 @@
   "engines": { "vscode": "^1.90.0" },
   "categories": ["Other", "SCM Providers"],
   "main": "./out/extension.js",
-  "activationEvents": ["onStartupFinished"],
+  "activationEvents": ["onStartupFinished", "onWebviewPanel:ohmg.search"],
   "extensionDependencies": ["vscode.git"],
   "contributes": {
     "commands": [
@@ -16,11 +16,14 @@
       { "command": "ohmg.git.openChangedFiles", "title": "Open All Changed Files", "category": "OHMG" },
       { "command": "ohmg.git.stashSelected", "title": "STASH Selected", "category": "OHMG", "icon": "$(archive)" },
       { "command": "ohmg.git.blameTimeline", "title": "File History Timeline", "category": "OHMG" },
+      { "command": "ohmg.git.checkHooks", "title": "Check Commit Hooks", "category": "OHMG" },
+      { "command": "ohmg.search.withOptions", "title": "Find in Files (Tab)", "category": "OHMG" },
       { "command": "ohmg.dev.reinstall", "title": "Rebuild & Reload OHMG", "category": "OHMG" },
       { "command": "ohmg.toggleFeature", "title": "Toggle Feature…", "category": "OHMG" }
     ],
     "keybindings": [
-      { "command": "ohmg.git.blameTimeline", "key": "ctrl+shift+y", "mac": "cmd+shift+y", "when": "editorTextFocus" }
+      { "command": "ohmg.git.blameTimeline", "key": "ctrl+shift+y", "mac": "cmd+shift+y", "when": "editorTextFocus" },
+      { "command": "ohmg.search.withOptions", "key": "ctrl+alt+shift+f", "mac": "cmd+alt+shift+f" }
     ],
     "menus": {
       "scm/resourceState/context": [
@@ -44,6 +47,10 @@
         "ohmg.git.changedFilesBadge.enabled": {
           "type": "boolean", "default": true,
           "description": "Show a status bar item with the number of changed files. Click to open them all."
+        },
+        "ohmg.git.hookCheck.enabled": {
+          "type": "boolean", "default": true,
+          "description": "Warn when a repo's commit hooks run commands VS Code can't find (e.g. npx installed through nvm), which makes commits from VS Code fail. Offers to create ~/.config/husky/init.sh."
         },
         "ohmg.dev.sourcePath": {
           "type": "string", "default": "",

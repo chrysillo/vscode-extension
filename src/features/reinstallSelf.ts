@@ -1,11 +1,13 @@
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
 function run(cmd: string, cwd: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    exec(cmd, { cwd, shell: process.env.SHELL || '/bin/zsh' }, (err, stdout, stderr) => {
+    // Login + interactive shell so the user's profile (nvm etc.) puts npm/npx on PATH.
+    const shell = process.env.SHELL || '/bin/zsh';
+    execFile(shell, ['-lic', cmd], { cwd }, (err, stdout, stderr) => {
       if (err) reject(new Error(`${cmd}\n${stderr || stdout || err.message}`));
       else resolve();
     });
