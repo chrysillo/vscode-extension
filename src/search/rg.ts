@@ -1,7 +1,7 @@
 import { ChildProcess, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { buildQuery, StringScope } from './scope';
+import { buildQuery, CommentScope, StringScope } from './scope';
 
 export interface SearchOptions {
   query: string;
@@ -9,12 +9,15 @@ export interface SearchOptions {
   matchWholeWord: boolean;
   isRegex: boolean;
   scope: StringScope;
+  comments?: CommentScope;
   /** File extensions to search, e.g. `php`. Empty means every file. */
   extensions: string[];
   /** Comma-separated globs to skip, e.g. `vendor/**, *.min.js`. */
   exclude: string;
   /** Comma-separated file name patterns to search only, e.g. `*.test, src/**`. */
   include?: string;
+  /** Skip test files and test folders. */
+  excludeTests?: boolean;
   /** File extensions to skip. */
   excludeExtensions?: string[];
   /** Absolute folders to search in. Empty means the whole project. */
@@ -85,11 +88,18 @@ export function includeMatcher(text: string | undefined): ((relPath: string) => 
 }
 
 /** The file filters (types, skipped types, excludes) as rg globs. */
+/** Test files and folders across common languages, skipped by `excludeTests`. */
+export const TEST_GLOBS = [
+  '*.test.*', '*.spec.*', '*_test.*', '*_spec.*', 'test_*.py', '*Test.php', '*Tests.php', '*Test.java', '*Test.kt', '*Tests.cs',
+  '**/test/**', '**/tests/**', '**/__tests__/**', '**/spec/**', '**/__mocks__/**', '**/androidTest/**',
+];
+
 function globArgs(o: SearchOptions): string[] {
   const args: string[] = [];
   for (const e of o.extensions) args.push('--glob', `*.${e.replace(/^\*?\./, '')}`);
   for (const e of o.excludeExtensions ?? []) args.push('--glob', `!*.${e.replace(/^\*?\./, '')}`);
   for (const g of splitPatterns(o.exclude).flatMap(withDottedSuffix)) args.push('--glob', `!${g}`);
+  if (o.excludeTests) for (const g of TEST_GLOBS) args.push('--glob', `!${g}`);
   return args;
 }
 
@@ -100,7 +110,7 @@ export function canListFiles(o: SearchOptions): boolean {
 
 export function rgArgs(o: SearchOptions, paths: string[] = ['.']): string[] {
   if (!o.query) return ['--files', ...globArgs(o), '--', ...paths];
-  const built = buildQuery({ query: o.query, isRegex: o.isRegex, matchWholeWord: o.matchWholeWord, scope: o.scope });
+  const built = buildQuery({ query: o.query, isRegex: o.isRegex, matchWholeWord: o.matchWholeWord, scope: o.scope, comments: o.comments });
   const args = ['--json', '--max-columns', '1000', '--max-columns-preview'];
   if (o.contextLines) args.push('--context', String(o.contextLines));
   if (!o.matchCase) args.push('--ignore-case');

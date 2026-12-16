@@ -39,6 +39,38 @@ describe('buildQuery', () => {
     assert.deepEqual(matching({ query: 'foo', matchWholeWord: true, scope: 'inStrings' }, ['"foobar"', '"a foo"']), ['"a foo"']);
   });
 
+  const code = [
+    'foo();',
+    'bar(); // call foo',
+    '# foo here',
+    '$c = "#fff"; # not foo',
+    'x = "// foo";',
+    '/* foo */ bar();',
+    '/* x */ foo();',
+    ' * @param foo',
+    'obj.#foo = 1;',
+    '// say "foo"',
+  ];
+
+  it('finds matches inside comments only', () => {
+    assert.deepEqual(matching({ query: 'foo', scope: 'anywhere', comments: 'inComments' }, code),
+      ['bar(); // call foo', '# foo here', '$c = "#fff"; # not foo', '/* foo */ bar();', ' * @param foo', '// say "foo"']);
+  });
+
+  it('finds matches outside comments only', () => {
+    assert.deepEqual(matching({ query: 'foo', scope: 'anywhere', comments: 'outsideComments' }, code),
+      ['foo();', 'x = "// foo";', '/* x */ foo();', 'obj.#foo = 1;']);
+  });
+
+  it('combines string and comment scopes', () => {
+    assert.deepEqual(matching({ query: 'foo', scope: 'outsideStrings', comments: 'outsideComments' }, code),
+      ['foo();', '/* x */ foo();', 'obj.#foo = 1;']);
+    assert.deepEqual(matching({ query: 'foo', scope: 'inStrings', comments: 'outsideComments' }, code), ['x = "// foo";']);
+    assert.deepEqual(matching({ query: 'foo', scope: 'inStrings', comments: 'inComments' }, code), ['// say "foo"']);
+    assert.deepEqual(matching({ query: 'foo', scope: 'outsideStrings' }, code),
+      code.filter(l => l !== 'x = "// foo";'));
+  });
+
   it('wraps regex queries so alternation stays scoped', () => {
     assert.deepEqual(matching({ query: 'foo|bar', isRegex: true, scope: 'inStrings' }, ['bar "x"', '"bar"']), ['"bar"']);
   });
@@ -145,5 +177,26 @@ describe('file listing', () => {
         f => files.push(f.file.slice(dir.length + 1)), err => err ? reject(new Error(err)) : resolve(files));
     });
     assert.deepEqual(out, ['src/a.test.ts']);
+  });
+});
+
+describe('exclude tests', () => {
+  it('skips test files and folders', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('fs');
+    const { tmpdir } = await import('os');
+    const { join } = await import('path');
+    const { ripgrepPath, runSearch } = await import('../search/rg');
+    const rg = ripgrepPath('/Applications/Visual Studio Code.app/Contents/Resources/app');
+    if (!rg) return;
+    const dir = mkdtempSync(join(tmpdir(), 'ohmg-rg-'));
+    for (const d of ['src', 'tests', 'src/__tests__']) mkdirSync(join(dir, d), { recursive: true });
+    for (const f of ['src/a.ts', 'src/a.test.ts', 'src/b.spec.js', 'src/UserTest.php', 'tests/x.php', 'src/__tests__/y.ts', 'src/contest.ts'])
+      writeFileSync(join(dir, f), 'foo\n');
+    const out = await new Promise<string[]>((resolve, reject) => {
+      const files: string[] = [];
+      runSearch(rg, dir, { query: 'foo', matchCase: false, matchWholeWord: false, isRegex: false, scope: 'anywhere', extensions: [], exclude: '', excludeTests: true },
+        f => files.push(f.file.slice(dir.length + 1)), err => err ? reject(new Error(err)) : resolve(files.sort()));
+    });
+    assert.deepEqual(out, ['src/a.ts', 'src/contest.ts']);
   });
 });

@@ -193,6 +193,11 @@ function html(webview: vscode.Webview, init: Partial<SearchOptions>, roots: stri
     <button class="t scope" data-scope="inStrings" data-tip="Only inside string literals: match text in '…', &quot;…&quot; or \`…\` (strings on one line)">"ab"</button>
     <button class="t scope" data-scope="outsideStrings" data-tip="Not in string literals: ignore matches inside quoted strings"><s>"ab"</s></button>
     <span class="sep"></span>
+    <button class="t comments" data-comments="inComments" data-tip="Only inside comments: match text after //, # or /*, or on docblock lines starting with *">//ab</button>
+    <button class="t comments" data-comments="outsideComments" data-tip="Not in comments: ignore matches inside // , # and /* */ comments"><s>//ab</s></button>
+    <span class="sep"></span>
+    <button class="t" id="excludeTests" data-tip="Skip tests: ignore test files (*.test.*, *.spec.*, *Test.php, test_*.py…) and test/, tests/, __tests__/, spec/ folders"><s>tests</s></button>
+    <span class="sep"></span>
     <div class="dd"><button class="t" id="folderBtn"><span id="fbLabel">Whole project</span> ▾</button><div id="folderMenu" class="menu" hidden></div></div>
     <button class="t" id="filterBtn">Filters<span id="count"></span></button>
   </div>
@@ -211,7 +216,7 @@ const vscode = acquireVsCodeApi();
 const init = ${initJson};
 const roots = ${rootsJson};
 let recent = ${recentJson};
-const s = Object.assign({ query: '', matchCase: false, matchWholeWord: false, scope: 'anywhere', extensions: [], excludeExtensions: [], exclude: '', include: '', folders: [], contextLines: 1 }, init, { isRegex: false, contextLines: 1 });
+const s = Object.assign({ query: '', matchCase: false, matchWholeWord: false, scope: 'anywhere', comments: 'anywhere', excludeTests: false, extensions: [], excludeExtensions: [], exclude: '', include: '', folders: [], contextLines: 1 }, init, { isRegex: false, contextLines: 1 });
 const $ = id => document.getElementById(id);
 const PALETTE = ['class', 'function', 'variable', 'string', 'keyword', 'interface', 'enum', 'constant', 'event', 'module', 'number', 'property', 'struct', 'typeParameter']
   .map(k => 'var(--vscode-symbolIcon-' + k + 'Foreground)');
@@ -221,8 +226,9 @@ q.value = s.query; ex.value = s.exclude; inc.value = s.include;
 let sent = 0, timer, allExts = [];
 
 function paint() {
-  for (const k of ['matchCase', 'matchWholeWord']) $(k).classList.toggle('on', s[k]);
+  for (const k of ['matchCase', 'matchWholeWord', 'excludeTests']) $(k).classList.toggle('on', s[k]);
   document.querySelectorAll('.scope').forEach(b => b.classList.toggle('on', b.dataset.scope === s.scope));
+  document.querySelectorAll('.comments').forEach(b => b.classList.toggle('on', b.dataset.comments === s.comments));
   const counts = new Map(allExts);
   const exts = [...new Set([...allExts.slice(0, 40).map(([e]) => e), ...s.extensions])];
   const active = s.extensions.length + s.excludeExtensions.length + (ex.value.trim() ? 1 : 0) + (inc.value.trim() ? 1 : 0);
@@ -285,8 +291,9 @@ function go(delay = 0) {
     vscode.postMessage({ type: 'search', id: ++sent, options: s });
   }, delay);
 }
-for (const k of ['matchCase', 'matchWholeWord']) $(k).onclick = () => { s[k] = !s[k]; paint(); go(); };
+for (const k of ['matchCase', 'matchWholeWord', 'excludeTests']) $(k).onclick = () => { s[k] = !s[k]; paint(); go(); };
 document.querySelectorAll('.scope').forEach(b => b.onclick = () => { s.scope = s.scope === b.dataset.scope ? 'anywhere' : b.dataset.scope; paint(); go(); });
+document.querySelectorAll('.comments').forEach(b => b.onclick = () => { s.comments = s.comments === b.dataset.comments ? 'anywhere' : b.dataset.comments; paint(); go(); });
 $('folderBtn').onclick = ev => { ev.stopPropagation(); $('folderMenu').hidden = !$('folderMenu').hidden; };
 document.addEventListener('click', ev => { if (!$('folderMenu').contains(ev.target)) $('folderMenu').hidden = true; });
 // Quick tooltips: the built-in ones take a while to show in a webview.
