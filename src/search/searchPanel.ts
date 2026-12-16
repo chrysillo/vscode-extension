@@ -124,7 +124,18 @@ function setUp(extension: vscode.ExtensionContext, p: vscode.WebviewPanel, query
       });
     }
   });
-  p.onDidDispose(() => { stop(); panel = undefined; });
+  // Re-run the search when files change on disk, once things settle; wait while the tab is hidden.
+  let refreshTimer: NodeJS.Timeout | undefined, stale = false;
+  const refresh = () => { stale = false; p.webview.postMessage({ type: 'refresh' }); };
+  const changed = (uri: vscode.Uri) => {
+    if (uri.scheme !== 'file' || /[\\/]\.git[\\/]/.test(uri.fsPath)) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => { if (p.visible) refresh(); else stale = true; }, 300);
+  };
+  const watcher = vscode.workspace.createFileSystemWatcher('**/*');
+  watcher.onDidChange(changed); watcher.onDidCreate(changed); watcher.onDidDelete(changed);
+  p.onDidChangeViewState(() => { if (p.visible && stale) refresh(); });
+  p.onDidDispose(() => { stop(); clearTimeout(refreshTimer); watcher.dispose(); panel = undefined; });
 }
 
 function html(webview: vscode.Webview, init: Partial<SearchOptions>, roots: string[], recent: string[]): string {
@@ -224,6 +235,8 @@ const extColor = e => { let h = 0; for (const c of e) h = (h * 31 + c.charCodeAt
 const q = $('q'), ex = $('exclude'), inc = $('include'), results = $('results'), status = $('status');
 q.value = s.query; ex.value = s.exclude; inc.value = s.include;
 let sent = 0, timer, allExts = [];
+// A quiet refresh builds the new results off-screen and swaps them in when done, keeping the selection.
+let target = results, keepSel;
 
 function paint() {
   for (const k of ['matchCase', 'matchWholeWord', 'excludeTests']) $(k).classList.toggle('on', s[k]);
@@ -283,11 +296,18 @@ function paintFolders() {
   const add = document.createElement('div'); add.className = 'item add'; add.textContent = '+ Add folder…';
   add.onclick = () => vscode.postMessage({ type: 'pickFolders' }); menu.append(add);
 }
-function go(delay = 0) {
+function go(delay = 0, quiet = false) {
   clearTimeout(timer);
   timer = setTimeout(() => {
     s.query = q.value; s.exclude = ex.value; s.include = inc.value;
-    results.textContent = ''; status.className = ''; status.textContent = 'Searching…';
+    if (quiet) {
+      target = document.createElement('div');
+      const cur = document.querySelector('.m.sel');
+      keepSel = cur && cur.key;
+    } else {
+      target = results; keepSel = undefined;
+      results.textContent = ''; status.className = ''; status.textContent = 'Searching…';
+    }
     vscode.postMessage({ type: 'search', id: ++sent, options: s });
   }, delay);
 }
@@ -327,6 +347,7 @@ function line(file, m) {
   }
   d.append(m.text.slice(pos));
   const [col, endCol] = m.ranges[0] || [0, 0];
+  d.key = file + ':' + m.line;
   d.onclick = ev => { select(d); if (ev.metaKey || ev.ctrlKey) d.open(true); };
   d.open = pin => vscode.postMessage({ type: 'open', file, line: m.line, col, endCol, pin });
   return d;
@@ -345,6 +366,7 @@ document.addEventListener('keydown', e => {
 window.addEventListener('message', ({ data: msg }) => {
   if (msg.type === 'extensions') { allExts = msg.list; paint(); }
   else if (msg.type === 'addFolders') { recent = [...new Set([...recent, ...msg.folders])]; s.folders = [...new Set([...s.folders, ...msg.folders])]; saveFolders(); paint(); go(); }
+  else if (msg.type === 'refresh') go(0, true);
   else if (msg.type === 'focus') { if (msg.query) { q.value = msg.query; go(); } q.focus(); q.select(); }
   else if (msg.id !== sent) return;
   else if (msg.type === 'file') {
@@ -369,8 +391,17 @@ window.addEventListener('message', ({ data: msg }) => {
       body.append(line(msg.file, m)); prev = m.line;
     }
     g.append(body);
-    results.append(g);
+    target.append(g);
   } else if (msg.type === 'done') {
+    if (target !== results) {
+      const collapsed = new Set([...results.querySelectorAll('.collapsed .path')].map(x => x.textContent));
+      target.querySelectorAll('.path').forEach(x => { if (collapsed.has(x.textContent)) x.closest('.file').parentElement.classList.add('collapsed'); });
+      const y = scrollY;
+      results.replaceChildren(...target.childNodes); target = results;
+      const again = keepSel && [...results.querySelectorAll('.m.hit')].find(d => d.key === keepSel);
+      if (again) again.classList.add('sel');
+      scrollTo(0, y);
+    }
     if (msg.error) { status.className = 'err'; status.textContent = msg.error; return; }
     if (!s.query) { status.textContent = msg.files ? msg.files + ' file' + (msg.files === 1 ? '' : 's') + (msg.capped ? ' (stopped)' : '') : (msg.listed === false ? 'Type something to search, or set Include or File types to list files.' : 'No files match.'); return; }
     status.textContent = msg.matches + ' result' + (msg.matches === 1 ? '' : 's') + ' - ' + msg.files + ' file' + (msg.files === 1 ? '' : 's') + (msg.capped ? ' (stopped at ' + msg.files + ' files)' : '');
